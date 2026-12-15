@@ -3,7 +3,10 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ArrowPathIcon, PlusIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import CategoryTreeNode from '../components/CategoryTreeNode.vue';
 import { apiError, locale, t } from '../i18n';
+import { auth } from '../stores/auth';
 
+const storageKey = `flashcard.collapsed-categories.${auth.user.id}`;
+const collapsedIds = ref(readCollapsedIds());
 const loading = ref(true);
 const saving = ref(false);
 const modalOpen = ref(false);
@@ -14,6 +17,29 @@ const form = reactive({
     name: '',
     parent_id: '',
 });
+
+function readCollapsedIds() {
+    try {
+        const stored = JSON.parse(window.localStorage.getItem(storageKey) || '[]');
+        return new Set(Array.isArray(stored) ? stored.filter((id) => Number.isSafeInteger(id) && id > 0) : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function toggleCategory(id) {
+    if (collapsedIds.value.has(id)) {
+        collapsedIds.value.delete(id);
+    } else {
+        collapsedIds.value.add(id);
+    }
+
+    try {
+        window.localStorage.setItem(storageKey, JSON.stringify([...collapsedIds.value]));
+    } catch {
+        // Keep expanding and collapsing available when browser storage is unavailable.
+    }
+}
 
 const tree = computed(() => {
     const byId = new Map(categories.value.map((category) => [category.id, { ...category, children: [] }]));
@@ -157,7 +183,14 @@ onMounted(fetchCategories);
         </div>
 
         <div v-else class="overflow-visible rounded-lg border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
-            <CategoryTreeNode v-for="category in tree" :key="category.id" :category="category" :depth="0" />
+            <CategoryTreeNode
+                v-for="category in tree"
+                :key="category.id"
+                :category="category"
+                :depth="0"
+                :collapsed-ids="collapsedIds"
+                @toggle="toggleCategory"
+            />
         </div>
 
         <div v-if="modalOpen" class="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4 py-8">

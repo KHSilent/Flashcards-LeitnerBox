@@ -37,6 +37,7 @@ export const messages = {
             title: 'دسته‌ها', add: 'افزودن دسته', new: 'دسته جدید', name: 'نام دسته', parent: 'زیرمجموعه', noParent: 'بدون والد',
             loading: 'در حال دریافت دسته‌ها...', fetchFailed: 'دسته‌ها دریافت نشدند.', saved: 'دسته اضافه شد.', saveFailed: 'ذخیره دسته انجام نشد.',
             directCards: '{count} کارت مستقیم', progress: 'پیشرفت {percent} درصد', stepStatus: 'وضعیت گام‌ها', due: '{count} آماده',
+            expand: 'باز کردن زیرمجموعه‌های {name}', collapse: 'بستن زیرمجموعه‌های {name}',
             unintroducedTitle: 'هنوز وارد برنامهٔ مطالعه نشده: {count}', unintroducedLabel: '{count} کارت هنوز وارد برنامهٔ مطالعه نشده',
             dueTodayTitle: 'آمادهٔ مطالعهٔ امروز: {count}', dueTodayLabel: '{count} کارت آمادهٔ مطالعهٔ امروز', noAccess: 'بدون دسترسی',
             back: 'بازگشت به دسته‌ها', loadingInfo: 'در حال دریافت اطلاعات...', fetchInfoFailed: 'اطلاعات دسته دریافت نشد.',
@@ -117,6 +118,7 @@ export const messages = {
         categories: {
             title: 'Categories', add: 'Add category', new: 'New category', name: 'Category name', parent: 'Parent category', noParent: 'No parent', loading: 'Loading categories...', fetchFailed: 'Could not load categories.',
             saved: 'Category added.', saveFailed: 'Could not save the category.', directCards: '{count} direct cards', progress: '{percent}% progress', stepStatus: 'Step status', due: '{count} due',
+            expand: 'Expand subcategories of {name}', collapse: 'Collapse subcategories of {name}',
             unintroducedTitle: 'Not added to the study plan: {count}', unintroducedLabel: '{count} cards have not been added to the study plan', dueTodayTitle: 'Due for study today: {count}', dueTodayLabel: '{count} cards are due for study today', noAccess: 'No access',
             back: 'Back to categories', loadingInfo: 'Loading details...', fetchInfoFailed: 'Could not load category details.', editCards: 'Edit cards', editSteps: 'Edit steps', noStepCards: 'Cards without a step',
             stepInterval: 'Step and review interval', introduceCount: 'Number of cards to move to step zero',
