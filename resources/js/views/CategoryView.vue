@@ -2,17 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-    CheckCircleIcon,
-    ClockIcon,
     EyeIcon,
     PencilSquareIcon,
     PlayIcon,
     PlusIcon,
-    RectangleStackIcon,
 } from '@heroicons/vue/24/outline';
 import DeleteCategoryButton from '../components/DeleteCategoryButton.vue';
 import StepEditorModal from '../components/StepEditorModal.vue';
-import { apiError, isRtl, t } from '../i18n';
+import { apiError, t } from '../i18n';
 
 const route = useRoute();
 const loading = ref(true);
@@ -103,6 +100,7 @@ onMounted(fetchCategory);
                             :to="{ name: 'category-cards', params: { id: page.category.id } }"
                             class="grid h-9 w-9 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-primary-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-primary-300"
                             :title="t('categories.editCards')"
+                            :aria-label="t('categories.editCards')"
                         >
                             <PencilSquareIcon class="h-5 w-5" />
                         </RouterLink>
@@ -147,6 +145,7 @@ onMounted(fetchCategory);
                             type="number"
                             min="1"
                             max="100"
+                            :aria-label="t('categories.introduceCount')"
                         >
                         <button
                             class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -161,81 +160,88 @@ onMounted(fetchCategory);
                 </div>
             </section>
 
-            <div class="space-y-8">
+            <section :aria-label="t('categories.stepStatus')">
+                <div class="hidden grid-cols-[minmax(0,1fr)_minmax(15rem,1fr)_14rem] items-center gap-4 pb-3 text-xs font-medium text-slate-500 dark:text-neutral-400 md:grid" aria-hidden="true">
+                    <span>{{ t('categories.stepInterval') }}</span>
+                    <div class="grid grid-cols-3 text-center">
+                        <span>{{ t('categories.totalCards') }}</span>
+                        <span>{{ t('categories.ready') }}</span>
+                        <span>{{ t('categories.waiting') }}</span>
+                    </div>
+                </div>
+
                 <article
                     v-for="summary in studySteps"
                     :key="summary.index"
-                    class="grid min-h-36 grid-cols-[6rem_minmax(0,1fr)_8rem] items-center gap-0 max-md:grid-cols-[5.5rem_minmax(0,1fr)_5rem] max-md:min-h-28"
-                    dir="ltr"
+                    class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-t border-slate-200 py-4 dark:border-neutral-800 md:min-h-20 md:grid-cols-[minmax(0,1fr)_minmax(15rem,1fr)_14rem] md:gap-4"
                 >
-                    <div class="relative h-16 self-start max-md:h-14">
-                        <RouterLink
-                            v-if="summary.due_count > 0"
-                            :to="{ name: 'study', params: { id: page.category.id, step: summary.index } }"
-                            class="absolute left-0 top-2 grid h-11 w-11 place-items-center rounded-md bg-primary-600 text-white shadow-sm shadow-primary-600/20 hover:bg-primary-700 max-md:top-0 max-md:h-10 max-md:w-10"
-                            :title="t('categories.startStudy')"
+                    <div class="flex min-w-0 items-center gap-3">
+                        <h3
+                            class="grid h-9 w-9 shrink-0 place-items-center rounded-md border text-base font-bold tabular-nums"
+                            :class="summary.due_count > 0
+                                ? 'border-primary-600 bg-primary-600 text-white'
+                                : 'border-primary-200 text-primary-700 dark:border-primary-900 dark:text-primary-400'"
+                            :aria-label="t('common.step', { number: summary.index })"
                         >
-                            <PlayIcon class="h-5 w-5" />
-                        </RouterLink>
-                        <button
-                            v-else
-                            class="absolute left-0 top-2 grid h-11 w-11 place-items-center rounded-md border border-slate-200 text-slate-300 dark:border-neutral-800 dark:text-neutral-600 max-md:top-0 max-md:h-10 max-md:w-10"
-                            type="button"
-                            disabled
-                            :title="t('categories.noCardsToday')"
-                        >
-                            <PlayIcon class="h-5 w-5" />
-                        </button>
+                            {{ summary.index }}
+                        </h3>
+                        <p class="text-xs font-medium text-slate-600 dark:text-neutral-400 sm:text-sm">{{ delayLabel(summary) }}</p>
+                    </div>
+
+                    <dl class="col-span-2 row-start-2 grid grid-cols-3 text-start text-sm tabular-nums md:col-span-1 md:col-start-2 md:row-start-1 md:text-center">
+                        <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 md:block">
+                            <dt class="text-[11px] text-slate-500 dark:text-neutral-400 md:sr-only">{{ t('categories.totalCards') }}</dt>
+                            <dd
+                                class="font-semibold"
+                                :class="summary.total_count > 0 ? 'text-slate-900 dark:text-neutral-100' : 'text-slate-500 dark:text-neutral-400'"
+                            >
+                                {{ summary.total_count }}
+                            </dd>
+                        </div>
+                        <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 md:block">
+                            <dt class="text-[11px] text-slate-500 dark:text-neutral-400 md:sr-only">{{ t('categories.ready') }}</dt>
+                            <dd
+                                class="font-semibold"
+                                :class="summary.due_count > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-neutral-400'"
+                            >
+                                {{ summary.due_count }}
+                            </dd>
+                        </div>
+                        <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 md:block">
+                            <dt class="text-[11px] text-slate-500 dark:text-neutral-400 md:sr-only">{{ t('categories.waiting') }}</dt>
+                            <dd
+                                class="font-semibold"
+                                :class="summary.locked_count > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-neutral-400'"
+                            >
+                                {{ summary.locked_count }}
+                            </dd>
+                        </div>
+                    </dl>
+
+                    <div class="flex items-center justify-end gap-2 md:col-start-3">
                         <RouterLink
                             v-if="summary.total_count > 0"
                             :to="{ name: 'step-cards', params: { id: page.category.id, step: summary.index } }"
-                            class="absolute left-[3.25rem] top-2 grid h-11 w-11 place-items-center rounded-md border border-primary-200 bg-white text-primary-700 shadow-sm hover:border-primary-400 hover:bg-primary-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-primary-300 dark:hover:border-primary-600 max-md:left-12 max-md:top-0 max-md:h-10 max-md:w-10"
+                            class="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-slate-200 text-primary-700 hover:border-primary-400 hover:bg-primary-50 dark:border-neutral-800 dark:text-primary-300 dark:hover:border-primary-700 dark:hover:bg-neutral-900"
                             :title="t('categories.viewStepCards')"
+                            :aria-label="t('categories.viewStepCards')"
                         >
-                            <EyeIcon class="h-5 w-5" />
+                            <EyeIcon class="h-4 w-4" aria-hidden="true" />
                         </RouterLink>
-                        <button
-                            v-else
-                            class="absolute left-[3.25rem] top-2 grid h-11 w-11 place-items-center rounded-md border border-slate-200 text-slate-300 dark:border-neutral-800 dark:text-neutral-600 max-md:left-12 max-md:top-0 max-md:h-10 max-md:w-10"
-                            type="button"
-                            disabled
-                            :title="t('categories.noCardsInStep')"
-                        >
-                            <EyeIcon class="h-5 w-5" />
-                        </button>
-                    </div>
 
-                    <div class="relative h-32 min-w-0 max-md:h-24">
-                        <div
-                            class="absolute right-2 top-3 max-w-64 truncate text-right text-sm font-extrabold text-slate-900 dark:text-neutral-100 max-md:top-1 max-md:max-w-36 max-md:text-xs"
-                            :dir="isRtl ? 'rtl' : 'ltr'"
+                        <RouterLink
+                            v-if="summary.due_count > 0"
+                            :to="{ name: 'study', params: { id: page.category.id, step: summary.index } }"
+                            class="inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-primary-600 px-3 text-xs font-semibold text-white hover:bg-primary-700 sm:text-sm"
+                            :title="t('categories.startStudy')"
+                            :aria-label="t('categories.startStudy')"
                         >
-                            {{ delayLabel(summary) }}
-                        </div>
-                        <div class="absolute -left-24 right-0 top-16 h-1 -translate-y-1/2 rounded-full bg-slate-500 dark:bg-neutral-700 max-md:-left-20 max-md:top-12 max-md:h-px" />
-                        <div class="absolute inset-x-0 top-20 flex justify-center gap-12 max-md:top-[3.75rem] max-md:gap-5" dir="rtl">
-                            <div class="flex items-center gap-2 whitespace-nowrap text-sm font-black text-amber-700 dark:text-amber-300 max-md:gap-1 max-md:text-xs" :title="t('categories.waiting')">
-                                <ClockIcon class="h-5 w-5" />
-                                <span>{{ summary.locked_count }}</span>
-                            </div>
-                            <div class="flex items-center gap-2 whitespace-nowrap text-sm font-black text-emerald-700 dark:text-emerald-300 max-md:gap-1 max-md:text-xs" :title="t('categories.ready')">
-                                <CheckCircleIcon class="h-5 w-5" />
-                                <span>{{ summary.due_count }}</span>
-                            </div>
-                            <div class="flex items-center gap-2 whitespace-nowrap text-sm font-black text-slate-700 dark:text-neutral-200 max-md:gap-1 max-md:text-xs" :title="t('categories.totalCards')">
-                                <RectangleStackIcon class="h-5 w-5 text-slate-500" />
-                                <span>{{ summary.total_count }}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="flex justify-end">
-                        <div class="grid h-32 w-32 place-items-center rounded-full border-4 border-primary-600 bg-primary-400 text-white shadow-xl shadow-primary-500/20 max-md:h-20 max-md:w-20">
-                            <span class="text-5xl font-black leading-none max-md:text-3xl">{{ summary.index }}</span>
-                        </div>
+                            <PlayIcon class="h-4 w-4" aria-hidden="true" />
+                            <span class="hidden min-[400px]:inline">{{ t('categories.startStudy') }}</span>
+                        </RouterLink>
                     </div>
                 </article>
-            </div>
+            </section>
         </template>
 
         <StepEditorModal
