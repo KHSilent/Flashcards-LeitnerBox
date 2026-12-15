@@ -6,6 +6,7 @@ use App\Models\CategoryAccess;
 use App\Models\FlashcardCategory;
 use App\Models\StudyCard;
 use App\Services\LeitnerService;
+use App\Support\FlashcardMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -141,7 +142,7 @@ class CategoryController extends Controller
                 'parent_name' => $category->parent?->name,
                 'children_count' => $category->children_count,
                 'flashcards_count' => $category->flashcards_count,
-                'can_delete' => $access->can_edit && $category->children_count === 0 && $category->flashcards_count === 0,
+                'can_delete' => $access->can_edit && $category->children_count === 0,
             ],
             'access' => [
                 'id' => $access->id,
@@ -154,16 +155,34 @@ class CategoryController extends Controller
 
     public function destroy(Request $request, FlashcardCategory $category): JsonResponse
     {
-        $access = $this->accessFor($request, $category);
-        abort_unless($access->can_edit, 403);
+        $paths = DB::transaction(function () use ($request, $category) {
+            $category = FlashcardCategory::query()->lockForUpdate()->findOrFail($category->id);
+            $access = $this->accessFor($request, $category);
+            abort_unless($access->can_edit, 403);
+            abort_if($category->children()->exists(), 422, 'Delete the subcategories before deleting this category.');
 
-        $category->loadCount(['children', 'flashcards']);
+            $paths = [];
 
-        abort_if($category->children_count > 0 || $category->flashcards_count > 0, 422, 'This category contains subcategories or cards and cannot be deleted.');
+            // Keep the media references stable until the category and its dependent rows are deleted.
+            $flashcards = $category->flashcards()->lockForUpdate()
+                ->with(['sides' => fn ($query) => $query->lockForUpdate()])
+                ->lazyById();
 
-        $category->delete();
+            foreach ($flashcards as $flashcard) {
+                foreach (FlashcardMedia::managedPaths(FlashcardMedia::valuesFor($flashcard)) as $path) {
+                    $paths[$path] = true;
+                }
+            }
 
-        return response()->json(['ok' => true]);
+            $category->delete();
+
+            return array_keys($paths);
+        }, 3);
+
+        return response()->json([
+            'ok' => true,
+            'media_deleted' => FlashcardMedia::deleteUnused($paths),
+        ]);
     }
 
     public function introduce(Request $request, FlashcardCategory $category): JsonResponse

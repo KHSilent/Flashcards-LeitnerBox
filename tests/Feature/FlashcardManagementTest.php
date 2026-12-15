@@ -411,6 +411,101 @@ class FlashcardManagementTest extends TestCase
         $this->assertDatabaseMissing('flashcard_categories', ['id' => $category->id]);
     }
 
+    public function test_deleting_a_category_removes_its_cards_study_data_and_unshared_media(): void
+    {
+        $disk = Storage::fake('public');
+        $legacy = Storage::fake('legacy-test');
+        $this->app->usePublicPath($legacy->path(''));
+
+        $editor = User::factory()->create();
+        $reader = User::factory()->create();
+        $parent = FlashcardCategory::query()->create(['name' => 'Parent']);
+        $category = $parent->children()->create(['name' => 'Cards to delete']);
+        $other = $parent->children()->create(['name' => 'Cards to keep']);
+
+        $editorAccess = $category->accesses()->create([
+            'user_id' => $editor->id, 'can_edit' => true, 'steps' => CategoryAccess::DEFAULT_STEPS,
+        ]);
+        $readerAccess = $category->accesses()->create([
+            'user_id' => $reader->id, 'can_edit' => false, 'steps' => CategoryAccess::DEFAULT_STEPS,
+        ]);
+
+        $image = 'flashcards/images/card.png';
+        $audio = 'flashcards/ai/audios/card.mp3';
+        $sharedImage = 'flashcards/images/shared.png';
+        $externalImage = 'flashcards/images/external.png';
+        $legacyAudio = 'uploads/flashcards/audios/old.mp3';
+
+        foreach ([$image, $audio, $sharedImage, $externalImage] as $path) {
+            $disk->put($path, 'media');
+        }
+        $legacy->put($legacyAudio, 'audio');
+
+        $card = $category->flashcards()->create(['title' => 'First card']);
+        $card->sides()->create([
+            'side_number' => 1,
+            'content' => 'Front',
+            'images' => [$image, $sharedImage, "https://example.org/storage/{$externalImage}"],
+        ]);
+        $card->sides()->create([
+            'side_number' => 2,
+            'content' => 'Back',
+            'audios' => ["/storage/{$audio}", "/{$legacyAudio}"],
+        ]);
+        $category->flashcards()->create(['title' => 'Another card']);
+        $otherCard = $other->flashcards()->create(['title' => 'Keep']);
+        $otherCard->sides()->create([
+            'side_number' => 1,
+            'content' => 'Shared image',
+            'images' => ["/storage/{$sharedImage}?version=1"],
+        ]);
+        foreach ([$editorAccess, $readerAccess] as $access) {
+            $access->studyCards()->create(['flashcard_id' => $card->id]);
+        }
+
+        $url = "/api/categories/{$category->id}";
+        $this->actingAs($reader)->getJson($url)->assertOk()->assertJsonPath('category.can_delete', false);
+        $this->actingAs($reader)->deleteJson($url)->assertForbidden();
+        $this->actingAs($editor)->getJson($url)->assertOk()->assertJsonPath('category.can_delete', true);
+        $this->actingAs($editor)->deleteJson($url)->assertOk()->assertJsonPath('media_deleted', true);
+
+        $this->assertModelMissing($category);
+        $this->assertDatabaseMissing('flashcards', ['flashcard_category_id' => $category->id]);
+        $this->assertDatabaseMissing('flashcard_sides', ['flashcard_id' => $card->id]);
+        $this->assertDatabaseMissing('category_accesses', ['flashcard_category_id' => $category->id]);
+        $this->assertDatabaseMissing('study_cards', ['flashcard_id' => $card->id]);
+        $this->assertModelExists($parent);
+        $this->assertModelExists($otherCard);
+        $disk->assertMissing([$image, $audio]);
+        $disk->assertExists([$sharedImage, $externalImage]);
+        $legacy->assertMissing($legacyAudio);
+    }
+
+    public function test_category_with_a_hidden_child_can_only_be_deleted_after_its_child_is_deleted(): void
+    {
+        $editor = User::factory()->create();
+        $parent = FlashcardCategory::query()->create(['name' => 'Parent']);
+        $child = $parent->children()->create(['name' => 'Hidden child']);
+        $parentCard = $parent->flashcards()->create(['title' => 'Parent card']);
+        $parent->accesses()->create([
+            'user_id' => $editor->id, 'can_edit' => true, 'steps' => CategoryAccess::DEFAULT_STEPS,
+        ]);
+
+        $url = "/api/categories/{$parent->id}";
+        $this->actingAs($editor)->getJson($url)->assertOk()->assertJsonPath('category.can_delete', false);
+        $this->actingAs($editor)->deleteJson($url)->assertUnprocessable();
+        $this->assertModelExists($child);
+        $this->assertModelExists($parentCard);
+
+        $child->accesses()->create([
+            'user_id' => $editor->id, 'can_edit' => true, 'steps' => CategoryAccess::DEFAULT_STEPS,
+        ]);
+        $this->actingAs($editor)->deleteJson("/api/categories/{$child->id}")->assertOk();
+        $this->actingAs($editor)->getJson($url)->assertOk()->assertJsonPath('category.can_delete', true);
+        $this->actingAs($editor)->deleteJson($url)->assertOk();
+        $this->assertModelMissing($parentCard);
+    }
+
     public function test_user_can_create_private_category_with_edit_access(): void
     {
         $user = User::factory()->create();

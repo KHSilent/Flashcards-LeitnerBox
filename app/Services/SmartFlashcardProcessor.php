@@ -34,10 +34,7 @@ class SmartFlashcardProcessor
         $flashcard->load('sides');
 
         $sourceText = $this->sourceText($flashcard);
-        $oldMedia = $flashcard->sides
-            ->flatMap(fn ($side) => [...($side->images ?: []), ...($side->audios ?: [])])
-            ->values()
-            ->all();
+        $oldMedia = FlashcardMedia::valuesFor($flashcard);
         $generatedMedia = [];
 
         try {

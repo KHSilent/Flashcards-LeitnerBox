@@ -2,6 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\Flashcard;
+use App\Models\FlashcardSide;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -15,21 +18,9 @@ class FlashcardMedia
             return null;
         }
 
-        $path = parse_url($value, PHP_URL_PATH);
+        $path = self::localPath($value);
 
-        if (is_string($path)) {
-            $path = ltrim($path, '/');
-
-            if (Str::startsWith($path, 'storage/')) {
-                return Str::after($path, 'storage/');
-            }
-        }
-
-        if (Str::startsWith($value, 'storage/')) {
-            return Str::after($value, 'storage/');
-        }
-
-        return $value;
+        return $path !== null && Str::startsWith($path, 'storage/') ? Str::after($path, 'storage/') : $value;
     }
 
     public static function url(?string $value): ?string
@@ -82,6 +73,16 @@ class FlashcardMedia
     }
 
     /**
+     * @return array<int, string|null>
+     */
+    public static function valuesFor(Flashcard $flashcard): array
+    {
+        return $flashcard->sides
+            ->flatMap(fn (FlashcardSide $side) => [...($side->images ?? []), ...($side->audios ?? [])])
+            ->all();
+    }
+
+    /**
      * Return only paths managed by this application. Remote URLs and arbitrary
      * filesystem-looking values must never be passed to the storage delete API.
      *
@@ -91,9 +92,14 @@ class FlashcardMedia
     public static function managedPaths(array $values): array
     {
         return collect($values)
-            ->filter(fn ($value) => is_string($value) && ! filter_var($value, FILTER_VALIDATE_URL))
-            ->map(fn (string $value) => self::normalize($value))
-            ->filter(fn ($value) => is_string($value) && Str::startsWith($value, 'flashcards/'))
+            ->filter(fn ($value) => is_string($value))
+            ->map(function (string $value) {
+                $path = self::localPath($value);
+
+                return $path !== null && Str::startsWith($path, 'storage/flashcards/') ? Str::after($path, 'storage/') : $path;
+            })
+            ->filter(fn (?string $path) => $path !== null
+                && preg_match('~\A(?:flashcards|uploads/flashcards/(?:images|audios))(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)+\z~', $path))
             ->unique()
             ->values()
             ->all();
@@ -102,12 +108,73 @@ class FlashcardMedia
     /**
      * @param  array<int, string|null>  $values
      */
-    public static function deleteManaged(array $values): void
+    public static function deleteManaged(array $values): bool
     {
         $paths = self::managedPaths($values);
+        [$legacyPaths, $paths] = collect($paths)->partition(fn (string $path) => Str::startsWith($path, 'uploads/'))->all();
+        $paths = $paths->values()->all();
+        $legacyPaths = $legacyPaths->map(fn (string $path) => Str::after($path, 'uploads/'))->values()->all();
 
-        if ($paths !== []) {
-            Storage::disk('public')->delete($paths);
+        $deleted = $paths === [] || Storage::disk('public')->delete($paths);
+        $legacyRoot = public_path('uploads');
+        $legacyDeleted = $legacyPaths === [] || ! is_dir($legacyRoot) || Storage::build([
+            'driver' => 'local',
+            'root' => $legacyRoot,
+        ])->delete($legacyPaths);
+
+        if (! $deleted || ! $legacyDeleted) {
+            Log::warning('Could not remove all flashcard media files.', [
+                'public_disk_paths' => $deleted ? [] : $paths,
+                'legacy_upload_paths' => $legacyDeleted ? [] : $legacyPaths,
+            ]);
         }
+
+        return $deleted && $legacyDeleted;
+    }
+
+    /**
+     * @param  array<int, string>  $paths
+     */
+    public static function deleteUnused(array $paths): bool
+    {
+        if ($paths === []) {
+            return true;
+        }
+
+        $remaining = array_fill_keys($paths, true);
+        $sides = FlashcardSide::query()
+            ->select(['id', 'images', 'audios'])
+            ->where(fn ($query) => $query->whereNotNull('images')->orWhereNotNull('audios'))
+            ->lazyById();
+
+        foreach ($sides as $side) {
+            foreach (self::managedPaths([...($side->images ?? []), ...($side->audios ?? [])]) as $path) {
+                unset($remaining[$path]);
+            }
+
+            if ($remaining === []) {
+                return true;
+            }
+        }
+
+        return self::deleteManaged(array_keys($remaining));
+    }
+
+    private static function localPath(string $value): ?string
+    {
+        $value = trim($value);
+        $appUrl = rtrim((string) config('app.url'), '/').'/';
+
+        if ($appUrl !== '/' && Str::startsWith($value, $appUrl)) {
+            $value = Str::after($value, $appUrl);
+        }
+
+        $parts = parse_url($value);
+
+        if ($parts === false || isset($parts['scheme']) || isset($parts['host'])) {
+            return null;
+        }
+
+        return ltrim($parts['path'] ?? '', '/');
     }
 }

@@ -202,7 +202,7 @@ class FlashcardController extends Controller
         $this->editableAccess($request, $category);
         $this->guardFlashcardBelongsToCategory($category, $flashcard);
         $data = $this->validated($request);
-        $oldMedia = $this->mediaValues($flashcard->loadMissing('sides'));
+        $oldMedia = FlashcardMedia::valuesFor($flashcard->loadMissing('sides'));
         $this->storedUploads = [];
 
         try {
@@ -215,7 +215,7 @@ class FlashcardController extends Controller
                 $this->syncSides($flashcard, $data['sides']);
 
                 $flashcard = $flashcard->refresh()->load('sides');
-                $newPaths = FlashcardMedia::managedPaths($this->mediaValues($flashcard));
+                $newPaths = FlashcardMedia::managedPaths(FlashcardMedia::valuesFor($flashcard));
                 $removedPaths = array_values(array_diff(FlashcardMedia::managedPaths($oldMedia), $newPaths));
 
                 return [$flashcard, $removedPaths];
@@ -235,7 +235,7 @@ class FlashcardController extends Controller
         $this->editableAccess($request, $category);
         $this->guardFlashcardBelongsToCategory($category, $flashcard);
 
-        $media = $this->mediaValues($flashcard->loadMissing('sides'));
+        $media = FlashcardMedia::valuesFor($flashcard->loadMissing('sides'));
 
         DB::transaction(fn () => $flashcard->delete());
         FlashcardMedia::deleteManaged($media);
@@ -320,17 +320,6 @@ class FlashcardController extends Controller
                 ],
             ]);
         }
-    }
-
-    /**
-     * @return array<int, string|null>
-     */
-    private function mediaValues(Flashcard $flashcard): array
-    {
-        return $flashcard->sides
-            ->flatMap(fn ($side) => [...($side->images ?: []), ...($side->audios ?: [])])
-            ->values()
-            ->all();
     }
 
     /**

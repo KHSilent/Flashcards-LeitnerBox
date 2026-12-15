@@ -10,6 +10,7 @@ import {
     PlusIcon,
     RectangleStackIcon,
 } from '@heroicons/vue/24/outline';
+import DeleteCategoryButton from '../components/DeleteCategoryButton.vue';
 import StepEditorModal from '../components/StepEditorModal.vue';
 import { apiError, isRtl, t } from '../i18n';
 
@@ -108,14 +109,22 @@ onMounted(fetchCategory);
                     </div>
                 </div>
 
-                <button
-                    class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold hover:border-primary-400 hover:text-primary-700 dark:border-neutral-700"
-                    type="button"
-                    @click="modalOpen = true"
-                >
-                    <PencilSquareIcon class="h-5 w-5" />
-                    {{ t('categories.editSteps') }}
-                </button>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold hover:border-primary-400 hover:text-primary-700 dark:border-neutral-700"
+                        type="button"
+                        @click="modalOpen = true"
+                    >
+                        <PencilSquareIcon class="h-5 w-5" />
+                        {{ t('categories.editSteps') }}
+                    </button>
+
+                    <DeleteCategoryButton
+                        v-if="page.category?.can_delete"
+                        :category="page.category"
+                        @error="error = $event"
+                    />
+                </div>
             </div>
 
             <p v-if="error" class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">

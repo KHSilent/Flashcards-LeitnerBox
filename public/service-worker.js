@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flashcard-pwa-v1';
+const CACHE_NAME = 'flashcard-pwa-v2';
 const CORE_ASSETS = [
     '/manifest.webmanifest',
     '/favicon.svg',
@@ -29,6 +29,14 @@ self.addEventListener('fetch', (event) => {
     }
 
     const url = new URL(event.request.url);
+    const isLocalMedia = url.origin === self.location.origin
+        && (url.pathname.startsWith('/storage/flashcards/') || url.pathname.startsWith('/uploads/flashcards/'));
+
+    if (isLocalMedia) {
+        event.respondWith(fetch(event.request, { cache: 'no-store' }));
+        return;
+    }
+
     const cacheableDestinations = ['style', 'script', 'image', 'font', 'manifest'];
     const isLocalAsset = url.origin === self.location.origin && cacheableDestinations.includes(event.request.destination);
 

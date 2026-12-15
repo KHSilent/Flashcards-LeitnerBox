@@ -1,14 +1,13 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { TrashIcon } from '@heroicons/vue/24/outline';
 import CardManager from '../components/CardManager.vue';
+import DeleteCategoryButton from '../components/DeleteCategoryButton.vue';
 import { apiError, t } from '../i18n';
 
 const route = useRoute();
 const router = useRouter();
 const loading = ref(true);
-const deleting = ref(false);
 const error = ref('');
 const page = reactive({
     category: null,
@@ -34,25 +33,6 @@ async function fetchCategory() {
     }
 }
 
-async function deleteCategory() {
-    if (!window.confirm(t('categories.deleteConfirm'))) {
-        return;
-    }
-
-    deleting.value = true;
-    error.value = '';
-
-    try {
-        await window.axios.delete(`/api/categories/${route.params.id}`);
-        router.replace({ name: 'categories' });
-    } catch (exception) {
-        error.value = apiError(exception, 'categories.deleteFailed');
-        await fetchCategory();
-    } finally {
-        deleting.value = false;
-    }
-}
-
 onMounted(fetchCategory);
 </script>
 
@@ -73,16 +53,11 @@ onMounted(fetchCategory);
                     <h1 class="text-2xl font-bold">{{ t('categories.cardsTitle', { name: page.category?.name }) }}</h1>
                 </div>
 
-                <button
+                <DeleteCategoryButton
                     v-if="page.category?.can_delete"
-                    class="inline-flex h-10 items-center gap-2 rounded-md border border-rose-200 px-3 text-sm font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                    type="button"
-                    :disabled="deleting"
-                    @click="deleteCategory"
-                >
-                    <TrashIcon class="h-5 w-5" />
-                    {{ t('common.delete') }}
-                </button>
+                    :category="page.category"
+                    @error="error = $event"
+                />
             </div>
 
             <p v-if="error" class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
