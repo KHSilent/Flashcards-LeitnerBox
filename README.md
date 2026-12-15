@@ -49,10 +49,12 @@ A bilingual Persian/English Leitner flashcard application built with Laravel 12,
     <td><img src="docs/screenshots/desktop-en-light-dashboard.png" alt="English light desktop categories" width="680"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><strong>Study session</strong></td>
+    <td align="center"><strong>Leitner steps</strong></td>
+    <td align="center"><strong>Study session</strong></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/desktop-en-light-study.png" alt="English light desktop study session" width="900"></td>
+    <td><img src="docs/screenshots/desktop-en-light-category.png" alt="English light desktop Leitner steps" width="680"></td>
+    <td><img src="docs/screenshots/desktop-en-light-study.png" alt="English light desktop study session" width="680"></td>
   </tr>
 </table>
 

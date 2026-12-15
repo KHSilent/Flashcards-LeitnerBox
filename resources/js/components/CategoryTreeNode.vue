@@ -18,7 +18,7 @@ const childrenId = computed(() => `category-children-${props.category.id}`);
 <template>
     <div>
         <div
-            class="flex items-center border-b border-slate-100 pe-4 dark:border-neutral-800"
+            class="relative flex items-center border-b border-slate-100 pe-4 dark:border-neutral-800"
             :style="{ paddingInlineStart: `${8 + depth * 24}px` }"
         >
             <button
@@ -41,7 +41,7 @@ const childrenId = computed(() => `category-children-${props.category.id}`);
             <RouterLink
                 v-if="category.access"
                 :to="{ name: 'category', params: { id: category.id } }"
-                class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 transition hover:bg-primary-50 dark:hover:bg-neutral-900"
+                class="grid min-h-16 min-w-0 flex-1 grid-cols-1 items-center gap-2 py-3 transition hover:bg-primary-50 dark:hover:bg-neutral-900 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3"
             >
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -54,10 +54,10 @@ const childrenId = computed(() => `category-children-${props.category.id}`);
                         </div>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5" dir="ltr">
+                <div class="flex flex-wrap items-center gap-1.5" :class="isRtl ? 'justify-end' : 'justify-start'" dir="ltr">
                     <div
                         v-if="category.flashcards_count > 0"
-                        class="group/progress relative inline-flex cursor-help items-center gap-1 rounded-md bg-primary-50 px-2 py-1 text-xs font-semibold tabular-nums text-primary-700 dark:bg-primary-950/40 dark:text-primary-300"
+                        class="group/progress inline-flex cursor-help items-center gap-1 rounded-md bg-primary-50 px-2 py-1 text-xs font-semibold tabular-nums text-primary-700 dark:bg-primary-950/40 dark:text-primary-300"
                         :aria-label="t('categories.progress', { percent: category.access.progress_percent })"
                         role="button"
                         tabindex="0"
@@ -68,7 +68,8 @@ const childrenId = computed(() => `category-children-${props.category.id}`);
                         <ChartBarIcon class="h-4 w-4" aria-hidden="true" />
                         <span>{{ category.access.progress_percent }}%</span>
                         <div
-                            class="pointer-events-none absolute end-0 top-full z-30 mt-2 w-56 rounded-lg border border-slate-200 bg-white p-3 text-start shadow-xl transition group-hover/progress:visible group-hover/progress:translate-y-0 group-hover/progress:opacity-100 dark:border-neutral-700 dark:bg-neutral-950"
+                            class="pointer-events-none absolute inset-x-3 top-full z-30 mt-2 rounded-lg border border-slate-200 bg-white p-3 text-start shadow-xl transition group-hover/progress:visible group-hover/progress:translate-y-0 group-hover/progress:opacity-100 dark:border-neutral-700 dark:bg-neutral-950 sm:inset-x-auto sm:end-0 sm:w-56"
+                            :dir="isRtl ? 'rtl' : 'ltr'"
                             :class="summaryOpen ? 'visible translate-y-0 opacity-100' : 'invisible translate-y-1 opacity-0'"
                         >
                             <p class="mb-2 text-xs font-bold text-slate-800 dark:text-neutral-100">{{ t('categories.stepStatus') }}</p>
