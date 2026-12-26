@@ -67,7 +67,6 @@ onBeforeUnmount(() => previousFocus?.focus());
                     </button>
                 </header>
                 <fieldset class="space-y-4 p-5" :disabled="saving">
-                    <p class="text-xs text-slate-500 dark:text-neutral-400">{{ t('cards.removeMediaOnSave') }}</p>
                     <FlashcardFields :form="form" />
                     <p v-if="error" class="rounded-md bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-200" role="alert">{{ error }}</p>
                 </fieldset>

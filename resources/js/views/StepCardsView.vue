@@ -346,9 +346,6 @@ onMounted(fetchCards);
                 >
                     <option v-for="step in maxStep + 1" :key="step - 1" :value="step - 1">{{ t('common.step', { number: step - 1 }) }}</option>
                 </select>
-                <div class="mb-4 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-neutral-900 dark:text-neutral-400">
-                    {{ t('study.rescheduleHint') }}
-                </div>
                 <div class="flex justify-end gap-2">
                     <button class="h-10 rounded-md border border-slate-200 px-4 text-sm font-semibold dark:border-neutral-700" type="button" @click="customOpen = false">
                         {{ t('common.cancel') }}

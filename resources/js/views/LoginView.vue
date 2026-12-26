@@ -43,8 +43,7 @@ async function submit() {
                 class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800 dark:bg-neutral-950"
                 @submit.prevent="submit"
             >
-                <h1 class="mb-1 text-center text-xl font-bold">{{ t('auth.title') }}</h1>
-                <p class="mb-6 text-center text-sm text-slate-500 dark:text-neutral-400">{{ t('auth.hint') }}</p>
+                <h1 class="mb-6 text-center text-xl font-bold">{{ t('auth.title') }}</h1>
 
                 <label class="mb-4 block">
                     <span class="mb-1 block text-sm font-medium text-slate-700 dark:text-neutral-200">{{ t('common.email') }}</span>

@@ -625,7 +625,6 @@ onMounted(() => fetchCards(1));
                                 {{ aiStatusLabel(previewCard) }}
                             </span>
                         </div>
-                        <p class="text-xs text-slate-500 dark:text-neutral-400">{{ t('cards.cardPreview') }}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-2">
                         <button

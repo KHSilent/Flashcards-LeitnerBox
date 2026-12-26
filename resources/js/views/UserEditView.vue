@@ -25,7 +25,6 @@ const form = reactive({
     roles: [],
 });
 
-const hasGlobalCategoryAccess = computed(() => form.roles.includes('accessAllCategories'));
 const changedAccesses = computed(() => categories.value.filter((category) => {
     const previous = originalAccesses.value.get(category.id);
     return previous && (category.has_access !== previous.has_access || category.can_edit !== previous.can_edit);
@@ -262,10 +261,6 @@ onMounted(fetchUser);
                             {{ t('users.saveAccess') }}
                         </button>
                     </header>
-
-                    <div v-if="hasGlobalCategoryAccess" class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-                        {{ t('users.globalAccessHint') }}
-                    </div>
 
                     <div class="divide-y divide-slate-100 dark:divide-neutral-800">
                         <article v-for="category in categoryRows" :key="category.id" class="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-3">
