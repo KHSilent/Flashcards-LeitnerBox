@@ -57,6 +57,16 @@ export const messages = {
             unlimited: 'بدون محدودیت روز', delayDays: '{count} روز فاصله', saveFailed: 'گام‌ها ذخیره نشدند.', invalid: 'گام انتخابی معتبر نیست.',
         },
         cards: {
+            fromSelection: 'ساخت کارت از متن انتخاب‌شده', chooseCategory: 'دسته را انتخاب کنید',
+            noEditableCategories: 'به هیچ دسته‌ای دسترسی ویرایش ندارید.',
+            selectionTools: 'ابزارهای متن انتخاب‌شده', pronounceSelection: 'ساخت تلفظ و افزودن به این رو',
+            generatingPronunciation: 'در حال ساخت تلفظ…', pronunciationAdded: 'تلفظ به ویس‌های همین رو اضافه شد.',
+            pronunciationFailed: 'ساخت تلفظ انجام نشد.', pronunciationTooLong: 'برای تلفظ حداکثر ۱۰۰۰ نویسه انتخاب کنید.',
+            audioDescription: 'توضیح ویس {number}', audioNumber: 'ویس {number}',
+            imageNumber: 'تصویر {number}', removeImage: 'حذف تصویر {number}', removeAudio: 'حذف ویس {number}',
+            removeMediaOnSave: 'با ذخیرهٔ ویرایش، عکس‌ها و ویس‌های حذف‌شده از فایل‌های پروژه هم پاک می‌شوند. فایل‌هایی که کارت‌های دیگر استفاده می‌کنند تا حذف آخرین ارجاع نگه داشته می‌شوند.',
+            mediaCleanupFailed: 'تغییر کارت ذخیره شد، اما پاک‌کردن بعضی از فایل‌ها از فضای ذخیره‌سازی ناموفق بود.',
+            selectionChanged: 'کارت تغییر کرده است. متن را دوباره انتخاب کنید.',
             manage: 'مدیریت کارت‌ها', add: 'افزودن کارت', loading: 'در حال دریافت کارت‌ها...', fetchFailed: 'دریافت کارت‌ها انجام نشد.',
             englishActive: 'انگلیسی اکتیو', englishPassive: 'انگلیسی پسیو', otherType: 'سایر',
             empty: 'هنوز کارتی برای این دسته ثبت نشده است.', fallbackTitle: 'کارت {id}', sides: '{count} رو', preview: 'پیش‌نمایش',
@@ -131,6 +141,16 @@ export const messages = {
         },
         steps: { onlyLastRemoval: 'Remove only the last step to avoid moving cards.', occupied: 'This step contains cards and cannot be removed.', minimum: 'At least one timed step is required.', add: 'Add step', remove: 'Remove step', day: 'days', unlimited: 'No day limit', delayDays: '{count}-day interval', saveFailed: 'Could not save the steps.', invalid: 'The selected step is invalid.' },
         cards: {
+            fromSelection: 'Create a card from selected text', chooseCategory: 'Select a category',
+            noEditableCategories: 'You do not have edit access to any categories.',
+            selectionTools: 'Selected text tools', pronounceSelection: 'Generate pronunciation and add to this side',
+            generatingPronunciation: 'Generating pronunciation…', pronunciationAdded: 'Pronunciation added to this side.',
+            pronunciationFailed: 'Could not generate pronunciation.', pronunciationTooLong: 'Select up to 1,000 characters for pronunciation.',
+            audioDescription: 'Audio {number} description', audioNumber: 'Audio {number}',
+            imageNumber: 'Image {number}', removeImage: 'Remove image {number}', removeAudio: 'Remove audio {number}',
+            removeMediaOnSave: 'Saving removes discarded images and audio from project storage. Shared files are retained until their last reference is removed.',
+            mediaCleanupFailed: 'The card change was saved, but some files could not be removed from storage.',
+            selectionChanged: 'The card changed. Select the text again.',
             manage: 'Manage cards', add: 'Add card', loading: 'Loading cards...', fetchFailed: 'Could not load cards.', empty: 'No cards have been added to this category.', fallbackTitle: 'Card {id}', sides: '{count} sides', preview: 'Preview',
             englishActive: 'English Active', englishPassive: 'English Passive', otherType: 'Other',
             new: 'New card', edit: 'Edit card', single: 'Single', smart: 'Smart bulk', normal: 'Regular bulk', saveFailed: 'Could not save the card.', created: 'Card added.', updated: 'Card updated.', deleted: 'Card deleted.', deleteFailed: 'Could not delete the card.',
@@ -237,6 +257,8 @@ const apiMessageKeys = {
     'Could not generate pronunciation audio.': 'cards.smartFailed',
     'Could not generate the educational image.': 'cards.smartFailed',
     'The OpenAI image output could not be saved.': 'cards.smartFailed',
+    'Select text from this card side.': 'cards.pronunciationFailed',
+    'The card changed. Select the text again.': 'cards.selectionChanged',
 };
 
 export function apiError(exception, fallbackKey = 'errors.generic') {

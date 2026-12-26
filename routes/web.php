@@ -29,6 +29,7 @@ Route::prefix('api')->group(function () {
         Route::post('/categories/{category}/flashcards/bulk-smart', [FlashcardController::class, 'bulkSmart']);
         Route::post('/categories/{category}/flashcards/bulk-normal', [FlashcardController::class, 'bulkNormal']);
         Route::post('/categories/{category}/flashcards/{flashcard}/smart-process', [FlashcardController::class, 'smartProcess']);
+        Route::post('/categories/{category}/flashcards/{flashcard}/sides/{side}/pronunciation', [FlashcardController::class, 'pronunciation']);
         Route::post('/categories/{category}/flashcards/{flashcard}', [FlashcardController::class, 'update']);
         Route::put('/categories/{category}/flashcards/{flashcard}', [FlashcardController::class, 'update']);
         Route::delete('/categories/{category}/flashcards/{flashcard}', [FlashcardController::class, 'destroy']);

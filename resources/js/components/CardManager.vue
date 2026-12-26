@@ -10,7 +10,12 @@ import {
     TrashIcon,
     XMarkIcon,
 } from '@heroicons/vue/24/outline';
-import AutoDirContent from './AutoDirContent.vue';
+import SelectableCardContent from './SelectableCardContent.vue';
+import CardAudioList from './CardAudioList.vue';
+import { useAudioPlaylist } from '../useAudioPlaylist';
+import FlashcardFields from './FlashcardFields.vue';
+import EditCardModal from './EditCardModal.vue';
+import { blankSide, cardFormData, typeOptions } from '../flashcardForm';
 import { apiError, t } from '../i18n';
 
 const props = defineProps({
@@ -24,16 +29,12 @@ const saving = ref(false);
 const smartProcessing = ref(false);
 const modalOpen = ref(false);
 const modalTab = ref('single');
-const editingId = ref(null);
+const editedCard = ref(null);
 const previewCard = ref(null);
+const previewRoot = ref(null);
 const error = ref('');
 const message = ref('');
 const flashcards = ref([]);
-const typeOptions = [
-    { value: 'english-active', labelKey: 'cards.englishActive' },
-    { value: 'english-passive', labelKey: 'cards.englishPassive' },
-    { value: 'other', labelKey: 'cards.otherType' },
-];
 const smartTypeOptions = typeOptions.filter((option) => ['english-active', 'english-passive'].includes(option.value));
 const createTabs = [
     { value: 'single', labelKey: 'cards.single' },
@@ -63,15 +64,8 @@ const bulkNormalForm = reactive({
     sides: [],
 });
 
-const editingCard = computed(() => flashcards.value.find((card) => card.id === editingId.value));
 const canSmartProcessPreview = computed(() => ['english-active', 'english-passive'].includes(previewCard.value?.type));
-const modalSubmitLabel = computed(() => {
-    if (editingId.value) {
-        return t('common.save');
-    }
-
-    return t(modalTab.value === 'smart' || modalTab.value === 'normal' ? 'cards.addCards' : 'common.save');
-});
+const modalSubmitLabel = computed(() => t(modalTab.value === 'smart' ? 'cards.addCards' : 'common.save'));
 const bulkNormalRows = computed(() => bulkNormalForm.sides.map((side) => splitRows(side.content)));
 const bulkNormalLineCount = computed(() => Math.max(0, ...bulkNormalRows.value.map((rows) => rows.length)));
 const bulkNormalHasCard = computed(() => Array.from({ length: bulkNormalLineCount.value }).some((_, index) => bulkNormalRows.value.some((rows) => (rows[index] || '').trim() !== '')));
@@ -81,25 +75,7 @@ function typeLabel(type) {
     return t(typeOptions.find((option) => option.value === type)?.labelKey || 'cards.otherType');
 }
 
-function blankSide(content = '', sideNumber = nextSideNumber()) {
-    return {
-        side_number: sideNumber,
-        content,
-        images_text: '',
-        audios_text: '',
-        image_files: [],
-        audio_files: [],
-    };
-}
-
-function nextSideNumber() {
-    const max = Math.max(0, ...form.sides.map((side) => Number(side.side_number) || 0));
-
-    return max + 1;
-}
-
 function resetForm() {
-    editingId.value = null;
     form.title = '';
     form.type = 'other';
     form.sides = [blankSide('', 1)];
@@ -123,18 +99,15 @@ function openCreateModal() {
 }
 
 function openEditModal(card) {
-    editingId.value = card.id;
-    form.title = card.title || '';
-    form.type = card.type || 'other';
-    form.sides = card.sides.map((side) => ({
-        side_number: side.side_number,
-        content: side.content,
-        images_text: (side.raw_images || side.images || []).join('\n'),
-        audios_text: (side.raw_audios || side.audios || []).join('\n'),
-        image_files: [],
-        audio_files: [],
-    }));
-    modalOpen.value = true;
+    stopAudio();
+    editedCard.value = card;
+}
+
+function cardSaved(card) {
+    const index = flashcards.value.findIndex((item) => item.id === card.id);
+    if (index >= 0) flashcards.value.splice(index, 1, card);
+    if (previewCard.value?.id === card.id) previewCard.value = card;
+    message.value = t('cards.updated');
 }
 
 function closeModal() {
@@ -149,29 +122,6 @@ function openPreview(card) {
 
 function closePreview() {
     previewCard.value = null;
-}
-
-function addSide() {
-    form.sides.push(blankSide());
-}
-
-function removeSide(index) {
-    if (form.sides.length <= 1) {
-        return;
-    }
-
-    form.sides.splice(index, 1);
-}
-
-function linesToArray(value) {
-    return String(value || '')
-        .split('\n')
-        .map((item) => item.trim())
-        .filter(Boolean);
-}
-
-function setFiles(side, key, event) {
-    side[key] = Array.from(event.target.files || []);
 }
 
 function addBulkNormalSide() {
@@ -204,37 +154,6 @@ function splitRows(value) {
     return text
         .split(/\r?\n/)
         .map((item) => item.trim());
-}
-
-function payload(method = null) {
-    const data = new FormData();
-
-    if (method) {
-        data.append('_method', method);
-    }
-
-    data.append('title', form.title || '');
-    data.append('type', form.type || 'other');
-
-    form.sides.forEach((side, index) => {
-        data.append(`sides[${index}][side_number]`, side.side_number);
-        data.append(`sides[${index}][content]`, side.content);
-
-        linesToArray(side.images_text).forEach((url) => {
-            data.append(`sides[${index}][images][]`, url);
-        });
-        linesToArray(side.audios_text).forEach((url) => {
-            data.append(`sides[${index}][audios][]`, url);
-        });
-        side.image_files.forEach((file) => {
-            data.append(`sides[${index}][image_files][]`, file);
-        });
-        side.audio_files.forEach((file) => {
-            data.append(`sides[${index}][audio_files][]`, file);
-        });
-    });
-
-    return data;
 }
 
 async function fetchCards(page = pagination.current_page) {
@@ -279,15 +198,9 @@ async function saveCard() {
     message.value = '';
 
     try {
-        if (editingId.value) {
-            await window.axios.post(`/api/categories/${props.categoryId}/flashcards/${editingId.value}`, payload('PUT'));
-            message.value = t('cards.updated');
-            await fetchCards(pagination.current_page);
-        } else {
-            await window.axios.post(`/api/categories/${props.categoryId}/flashcards`, payload());
-            message.value = t('cards.created');
-            await fetchCards(1);
-        }
+        await window.axios.post(`/api/categories/${props.categoryId}/flashcards`, cardFormData(form));
+        message.value = t('cards.created');
+        await fetchCards(1);
 
         closeModal();
         emit('changed');
@@ -299,7 +212,7 @@ async function saveCard() {
 }
 
 async function submitModal() {
-    if (editingId.value || modalTab.value === 'single') {
+    if (modalTab.value === 'single') {
         await saveCard();
         return;
     }
@@ -371,7 +284,8 @@ async function deleteCard(card) {
     message.value = '';
 
     try {
-        await window.axios.delete(`/api/categories/${props.categoryId}/flashcards/${card.id}`);
+        const { data } = await window.axios.delete(`/api/categories/${props.categoryId}/flashcards/${card.id}`);
+        if (data.media_deleted === false) window.alert(t('cards.mediaCleanupFailed'));
         message.value = t('cards.deleted');
         const nextPage = flashcards.value.length === 1 && pagination.current_page > 1
             ? pagination.current_page - 1
@@ -428,6 +342,13 @@ function aiStatusLabel(card) {
     return '';
 }
 
+function selectionCardCreated(result) {
+    if (result.categoryId === props.categoryId) {
+        fetchCards(pagination.current_page);
+    }
+}
+
+const { stop: stopAudio } = useAudioPlaylist(previewRoot, () => previewCard.value, () => modalOpen.value || Boolean(editedCard.value));
 onMounted(() => fetchCards(1));
 </script>
 
@@ -575,9 +496,8 @@ onMounted(() => fetchCards(1));
             <form class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-950" @submit.prevent="submitModal">
                 <header class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4 dark:border-neutral-800 dark:bg-neutral-950">
                     <div class="flex items-center gap-2">
-                        <PlusIcon v-if="!editingId" class="h-5 w-5 text-primary-600" />
-                        <PencilSquareIcon v-else class="h-5 w-5 text-primary-600" />
-                        <h2 class="text-lg font-bold">{{ t(editingId ? 'cards.edit' : 'cards.new') }}</h2>
+                        <PlusIcon class="h-5 w-5 text-primary-600" />
+                        <h2 class="text-lg font-bold">{{ t('cards.new') }}</h2>
                     </div>
                     <button class="grid h-9 w-9 place-items-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-neutral-900" type="button" :aria-label="t('common.close')" @click="closeModal">
                         <XMarkIcon class="h-5 w-5" />
@@ -585,7 +505,7 @@ onMounted(() => fetchCards(1));
                 </header>
 
                 <div class="space-y-4 p-5">
-                    <div v-if="!editingId" class="grid grid-cols-3 gap-2 rounded-md bg-slate-100 p-1 text-sm dark:bg-neutral-900">
+                    <div class="grid grid-cols-3 gap-2 rounded-md bg-slate-100 p-1 text-sm dark:bg-neutral-900">
                         <button
                             v-for="tab in createTabs"
                             :key="tab.value"
@@ -598,98 +518,7 @@ onMounted(() => fetchCards(1));
                         </button>
                     </div>
 
-                    <template v-if="editingId || modalTab === 'single'">
-                        <div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem]">
-                            <label class="block">
-                                <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('common.title') }}</span>
-                                <input v-model="form.title" class="h-11 w-full rounded-md border border-slate-200 bg-white px-3 outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black">
-                            </label>
-                            <label class="block">
-                                <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('common.type') }}</span>
-                                <select v-model="form.type" class="h-11 w-full rounded-md border border-slate-200 bg-white px-3 outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black">
-                                    <option v-for="option in typeOptions" :key="option.value" :value="option.value">
-                                        {{ t(option.labelKey) }}
-                                    </option>
-                                </select>
-                            </label>
-                        </div>
-
-                        <section
-                            v-for="(side, index) in form.sides"
-                            :key="index"
-                            class="rounded-lg border border-slate-200 p-4 dark:border-neutral-800"
-                        >
-                            <div class="mb-3 flex items-center justify-between gap-3">
-                                <div class="flex items-center gap-3">
-                                    <h3 class="font-bold">{{ t('cards.side') }}</h3>
-                                    <input
-                                        v-model.number="side.side_number"
-                                        class="h-9 w-20 rounded-md border border-slate-200 bg-white px-3 text-left outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black"
-                                        dir="ltr"
-                                        type="number"
-                                        min="1"
-                                        required
-                                    >
-                                </div>
-                                <button
-                                    class="h-9 rounded-md border border-rose-200 px-3 text-sm font-semibold text-rose-600 disabled:opacity-40 dark:border-rose-900 dark:text-rose-300"
-                                    type="button"
-                                    :disabled="form.sides.length <= 1"
-                                    @click="removeSide(index)"
-                                >
-                                    {{ t('cards.removeSide') }}
-                                </button>
-                            </div>
-
-                            <label class="mb-3 block">
-                                <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('cards.text') }}</span>
-                                <textarea v-model="side.content" class="min-h-28 w-full rounded-md border border-slate-200 bg-white px-3 py-2 leading-7 outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black" dir="auto" required />
-                            </label>
-
-                            <div class="grid gap-3 md:grid-cols-2">
-                                <label class="block">
-                                    <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('cards.imageLinks') }}</span>
-                                    <textarea v-model="side.images_text" class="min-h-20 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-left text-sm leading-6 outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black" dir="ltr" />
-                                </label>
-                                <label class="block">
-                                    <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('cards.audioLinks') }}</span>
-                                    <textarea v-model="side.audios_text" class="min-h-20 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-left text-sm leading-6 outline-none focus:border-primary-500 dark:border-neutral-700 dark:bg-black" dir="ltr" />
-                                </label>
-                            </div>
-
-                            <div class="mt-3 grid gap-3 md:grid-cols-2">
-                                <label class="block">
-                                    <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('cards.imageFile') }}</span>
-                                    <input
-                                        class="block w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-black"
-                                        type="file"
-                                        accept="image/*"
-                                        multiple
-                                        @change="setFiles(side, 'image_files', $event)"
-                                    >
-                                </label>
-                                <label class="block">
-                                    <span class="mb-1 block text-sm font-semibold text-slate-700 dark:text-neutral-200">{{ t('cards.voiceFile') }}</span>
-                                    <input
-                                        class="block w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-black"
-                                        type="file"
-                                        accept="audio/*"
-                                        multiple
-                                        @change="setFiles(side, 'audio_files', $event)"
-                                    >
-                                </label>
-                            </div>
-                        </section>
-
-                        <button
-                            class="inline-flex h-10 items-center gap-2 rounded-md border border-dashed border-primary-300 px-3 text-sm font-semibold text-primary-700 hover:bg-primary-50 dark:border-neutral-700 dark:text-primary-300 dark:hover:bg-neutral-900"
-                            type="button"
-                            @click="addSide"
-                        >
-                            <PlusIcon class="h-5 w-5" />
-                            {{ t('cards.addSide') }}
-                        </button>
-                    </template>
+                    <FlashcardFields v-if="modalTab === 'single'" :form="form" />
 
                     <template v-else-if="modalTab === 'smart'">
                         <label class="block">
@@ -769,7 +598,7 @@ onMounted(() => fetchCards(1));
                     <button class="h-10 rounded-md border border-slate-200 px-4 text-sm font-semibold dark:border-neutral-700" type="button" @click="closeModal">
                         {{ t('common.cancel') }}
                     </button>
-                    <button class="h-10 rounded-md bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50" type="submit" :disabled="saving || (!editingId && modalTab === 'normal' && bulkNormalLineMismatch)">
+                    <button class="h-10 rounded-md bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50" type="submit" :disabled="saving || (modalTab === 'normal' && bulkNormalLineMismatch)">
                         {{ modalSubmitLabel }}
                     </button>
                 </footer>
@@ -777,7 +606,7 @@ onMounted(() => fetchCards(1));
         </div>
 
         <div v-if="previewCard" class="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4 py-8">
-            <section class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-950">
+            <section ref="previewRoot" class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-950">
                 <header class="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 dark:border-neutral-800 dark:bg-neutral-950">
                     <div class="min-w-0">
                         <div class="mb-2 flex flex-wrap items-center gap-2">
@@ -799,6 +628,16 @@ onMounted(() => fetchCards(1));
                         <p class="text-xs text-slate-500 dark:text-neutral-400">{{ t('cards.cardPreview') }}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-2">
+                        <button
+                            class="grid h-10 w-10 place-items-center rounded-md border border-slate-200 text-slate-600 hover:border-primary-400 hover:text-primary-700 dark:border-neutral-700 dark:text-neutral-300"
+                            type="button"
+                            :aria-label="t('cards.edit')"
+                            :title="t('cards.edit')"
+                            :disabled="smartProcessing"
+                            @click="openEditModal(previewCard)"
+                        >
+                            <PencilSquareIcon class="h-5 w-5" aria-hidden="true" />
+                        </button>
                         <button
                             v-if="canSmartProcessPreview"
                             class="inline-flex h-9 items-center gap-2 rounded-md bg-primary-600 px-3 text-xs font-bold text-white hover:bg-primary-700 disabled:cursor-wait disabled:opacity-60"
@@ -827,7 +666,15 @@ onMounted(() => fetchCards(1));
                         </header>
 
                         <div class="space-y-4 p-4">
-                            <AutoDirContent :text="side.content" line-class="text-base leading-8 text-slate-950 dark:text-neutral-100" />
+                            <SelectableCardContent
+                                :side="side"
+                                :card-id="previewCard.id"
+                                :category-id="categoryId"
+                                :can-edit="true"
+                                line-class="text-base leading-8 text-slate-950 dark:text-neutral-100"
+                                @audio-added="Object.assign(side, $event)"
+                                @created="selectionCardCreated"
+                            />
 
                             <div v-if="side.images?.length" class="grid gap-3 sm:grid-cols-2">
                                 <a
@@ -842,23 +689,19 @@ onMounted(() => fetchCards(1));
                                 </a>
                             </div>
 
-                            <div v-if="side.audios?.length" class="space-y-3">
-                                <div
-                                    v-for="audio in side.audios"
-                                    :key="audio"
-                                    class="rounded-lg border border-slate-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
-                                >
-                                    <audio class="w-full" controls :src="audio" preload="none" />
-                                    <a :href="audio" target="_blank" rel="noreferrer" class="mt-2 block truncate text-left text-xs font-semibold text-primary-700 dark:text-primary-300" dir="ltr">
-                                        {{ audio }}
-                                    </a>
-                                </div>
-                            </div>
+                            <CardAudioList :side="side" />
 
                         </div>
                     </article>
                 </div>
             </section>
         </div>
+        <EditCardModal
+            v-if="editedCard"
+            :card="editedCard"
+            :category-id="categoryId"
+            @saved="cardSaved"
+            @close="editedCard = null"
+        />
     </section>
 </template>

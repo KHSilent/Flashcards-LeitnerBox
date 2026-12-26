@@ -8,11 +8,14 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     PhotoIcon,
-    SpeakerWaveIcon,
+    PencilSquareIcon,
     TrophyIcon,
     XMarkIcon,
 } from '@heroicons/vue/24/outline';
-import AutoDirContent from '../components/AutoDirContent.vue';
+import SelectableCardContent from '../components/SelectableCardContent.vue';
+import CardAudioList from '../components/CardAudioList.vue';
+import EditCardModal from '../components/EditCardModal.vue';
+import { useAudioPlaylist } from '../useAudioPlaylist';
 import { apiError, t } from '../i18n';
 
 const route = useRoute();
@@ -22,6 +25,10 @@ const submitting = ref(false);
 const processingAction = ref(null);
 const error = ref('');
 const category = ref(null);
+const cardRoot = ref(null);
+const canEdit = ref(false);
+const toolsOpen = ref(false);
+const editOpen = ref(false);
 const cards = ref([]);
 const currentIndex = ref(0);
 const currentSideIndex = ref(0);
@@ -48,6 +55,7 @@ async function fetchCards() {
         category.value = data.category;
         cards.value = data.cards;
         steps.value = data.access.steps;
+        canEdit.value = Boolean(data.access.can_edit);
         customStep.value = Number(route.params.step);
 
         if (!data.cards.length) {
@@ -88,19 +96,8 @@ function ignoresShortcuts(target) {
     return ['INPUT', 'SELECT', 'TEXTAREA', 'AUDIO', 'VIDEO', 'BUTTON'].includes(target?.tagName) || target?.isContentEditable;
 }
 
-function playCurrentAudio() {
-    const audio = document.querySelector('[data-study-current-audio]');
-
-    if (!audio) {
-        return;
-    }
-
-    audio.currentTime = 0;
-    audio.play().catch(() => {});
-}
-
 function handleShortcut(event) {
-    if (!currentCard.value || submitting.value || customOpen.value || ignoresShortcuts(event.target)) {
+    if (!currentCard.value || submitting.value || customOpen.value || toolsOpen.value || editOpen.value || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || ignoresShortcuts(event.target)) {
         return;
     }
 
@@ -127,11 +124,6 @@ function handleShortcut(event) {
     if (event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault();
         answer('unknown');
-    }
-
-    if (event.key.toLowerCase() === 'p') {
-        event.preventDefault();
-        playCurrentAudio();
     }
 }
 
@@ -165,6 +157,21 @@ async function answer(action, targetStep = null) {
     }
 }
 
+
+function openEdit() {
+    stopAudio();
+    editOpen.value = true;
+}
+
+function cardSaved(card) {
+    const sideNumber = currentSide.value?.side_number;
+    currentCard.value.flashcard = card;
+    const sideIndex = card.sides.findIndex((side) => side.side_number === sideNumber);
+    currentSideIndex.value = sideIndex >= 0 ? sideIndex : 0;
+}
+
+const { stop: stopAudio } = useAudioPlaylist(cardRoot, () => currentSide.value?.id, () => customOpen.value || toolsOpen.value || editOpen.value || submitting.value);
+
 onMounted(() => {
     fetchCards();
     window.addEventListener('keydown', handleShortcut);
@@ -189,13 +196,24 @@ onBeforeUnmount(() => {
             {{ error }}
         </p>
 
-        <article v-else-if="currentCard" class="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <article v-else-if="currentCard" ref="cardRoot" class="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
             <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-neutral-800">
                 <div>
                     <p class="text-sm text-slate-500 dark:text-neutral-400">{{ category?.name }} / {{ t('common.step', { number: stepNumber }) }}</p>
                     <h1 class="mt-1 text-xl font-bold">{{ currentCard.flashcard.title || t('app.name') }}</h1>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        v-if="canEdit"
+                        class="grid h-11 w-11 place-items-center rounded-md border border-slate-200 text-slate-600 hover:border-primary-400 hover:text-primary-700 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:text-primary-300"
+                        type="button"
+                        :disabled="submitting"
+                        :aria-label="t('cards.edit')"
+                        :title="t('cards.edit')"
+                        @click="openEdit"
+                    >
+                        <PencilSquareIcon class="h-5 w-5" aria-hidden="true" />
+                    </button>
                     <button
                         class="grid h-11 w-11 place-items-center rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
                         type="button"
@@ -239,7 +257,16 @@ onBeforeUnmount(() => {
                     </div>
 
                     <div class="p-5">
-                        <AutoDirContent :text="currentSide.content" line-class="text-lg leading-9 text-slate-950 dark:text-neutral-100" />
+                        <SelectableCardContent
+                            :key="currentSide.id"
+                            :side="currentSide"
+                            :card-id="currentCard.flashcard.id"
+                            :category-id="Number(route.params.id)"
+                            :can-edit="canEdit"
+                            line-class="text-lg leading-9 text-slate-950 dark:text-neutral-100"
+                            @audio-added="Object.assign(currentSide, $event)"
+                            @modal-change="toolsOpen = $event"
+                        />
 
                         <div v-if="currentSide.images?.length" class="mt-5 grid gap-3 sm:grid-cols-2">
                             <a
@@ -259,19 +286,7 @@ onBeforeUnmount(() => {
                             </a>
                         </div>
 
-                        <div v-if="currentSide.audios?.length" class="mt-5 space-y-3">
-                            <div
-                                v-for="audio in currentSide.audios"
-                                :key="audio"
-                                class="rounded-lg border border-slate-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
-                            >
-                                <audio class="w-full" controls :src="audio" preload="none" data-study-current-audio />
-                                <a :href="audio" target="_blank" rel="noreferrer" class="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-primary-700 dark:text-primary-300">
-                                    <SpeakerWaveIcon class="h-4 w-4" />
-                                    {{ t('common.audioFile') }}
-                                </a>
-                            </div>
-                        </div>
+                        <CardAudioList :side="currentSide" class="mt-5" />
 
                         <div v-if="!currentSide.images?.length && !currentSide.audios?.length" class="mt-5 flex items-center gap-2 text-xs text-slate-400 dark:text-neutral-500">
                             <PhotoIcon class="h-4 w-4" />
@@ -353,5 +368,12 @@ onBeforeUnmount(() => {
                 </div>
             </section>
         </div>
+        <EditCardModal
+            v-if="editOpen && canEdit && currentCard"
+            :card="currentCard.flashcard"
+            :category-id="Number(route.params.id)"
+            @saved="cardSaved"
+            @close="editOpen = false"
+        />
     </section>
 </template>

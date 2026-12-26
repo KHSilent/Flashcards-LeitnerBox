@@ -7,6 +7,7 @@ use App\Models\FlashcardSide;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Throwable;
 
 class FlashcardMedia
 {
@@ -82,6 +83,36 @@ class FlashcardMedia
             ->all();
     }
 
+    public static function sidePayload(FlashcardSide $side): array
+    {
+        $audios = [];
+        $rawAudios = [];
+        $descriptions = [];
+
+        foreach ($side->audios ?? [] as $index => $audio) {
+            $url = self::url($audio);
+
+            if ($url === null) {
+                continue;
+            }
+
+            $audios[] = $url;
+            $rawAudios[] = $audio;
+            $descriptions[] = $side->audio_descriptions[$index] ?? null;
+        }
+
+        return [
+            'id' => $side->id,
+            'side_number' => $side->side_number,
+            'content' => $side->content,
+            'images' => self::urls($side->images),
+            'audios' => $audios,
+            'audio_descriptions' => $descriptions,
+            'raw_images' => array_values($side->images ?? []),
+            'raw_audios' => $rawAudios,
+        ];
+    }
+
     /**
      * Return only paths managed by this application. Remote URLs and arbitrary
      * filesystem-looking values must never be passed to the storage delete API.
@@ -115,12 +146,27 @@ class FlashcardMedia
         $paths = $paths->values()->all();
         $legacyPaths = $legacyPaths->map(fn (string $path) => Str::after($path, 'uploads/'))->values()->all();
 
-        $deleted = $paths === [] || Storage::disk('public')->delete($paths);
+        $deleted = $paths === [];
+        try {
+            if ($paths !== []) {
+                $deleted = Storage::disk('public')->delete($paths);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
         $legacyRoot = public_path('uploads');
-        $legacyDeleted = $legacyPaths === [] || ! is_dir($legacyRoot) || Storage::build([
-            'driver' => 'local',
-            'root' => $legacyRoot,
-        ])->delete($legacyPaths);
+        $legacyDeleted = $legacyPaths === [] || ! is_dir($legacyRoot);
+        try {
+            if (! $legacyDeleted) {
+                $legacyDeleted = Storage::build([
+                    'driver' => 'local',
+                    'root' => $legacyRoot,
+                ])->delete($legacyPaths);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
 
         if (! $deleted || ! $legacyDeleted) {
             Log::warning('Could not remove all flashcard media files.', [

@@ -30,6 +30,7 @@ class StudyController extends Controller
                 'name' => $category->name,
             ],
             'access' => [
+                'can_edit' => $access->can_edit,
                 'steps' => $this->leitner->steps($access),
             ],
             'step' => $data['step'],
@@ -52,6 +53,7 @@ class StudyController extends Controller
                 'name' => $category->name,
             ],
             'access' => [
+                'can_edit' => $access->can_edit,
                 'steps' => $this->leitner->steps($access),
             ],
             'step' => $data['step'],
@@ -111,13 +113,7 @@ class StudyController extends Controller
                 'id' => $studyCard->flashcard->id,
                 'title' => $studyCard->flashcard->title,
                 'type' => $studyCard->flashcard->type,
-                'sides' => $studyCard->flashcard->sides->map(fn ($side) => [
-                    'id' => $side->id,
-                    'side_number' => $side->side_number,
-                    'content' => $side->content,
-                    'images' => FlashcardMedia::urls($side->images),
-                    'audios' => FlashcardMedia::urls($side->audios),
-                ]),
+                'sides' => $studyCard->flashcard->sides->map(fn ($side) => FlashcardMedia::sidePayload($side)),
             ],
         ];
     }

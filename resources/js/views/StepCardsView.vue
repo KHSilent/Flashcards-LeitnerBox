@@ -8,9 +8,12 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     PhotoIcon,
-    SpeakerWaveIcon,
+    PencilSquareIcon,
 } from '@heroicons/vue/24/outline';
-import AutoDirContent from '../components/AutoDirContent.vue';
+import SelectableCardContent from '../components/SelectableCardContent.vue';
+import CardAudioList from '../components/CardAudioList.vue';
+import EditCardModal from '../components/EditCardModal.vue';
+import { useAudioPlaylist } from '../useAudioPlaylist';
 import { apiError, locale, t } from '../i18n';
 
 const route = useRoute();
@@ -18,6 +21,10 @@ const loading = ref(true);
 const submitting = ref(false);
 const error = ref('');
 const category = ref(null);
+const cardRoot = ref(null);
+const canEdit = ref(false);
+const toolsOpen = ref(false);
+const editOpen = ref(false);
 const cards = ref([]);
 const currentIndex = ref(0);
 const currentSideIndex = ref(0);
@@ -44,6 +51,7 @@ async function fetchCards() {
         category.value = data.category;
         cards.value = data.cards;
         steps.value = data.access.steps;
+        canEdit.value = Boolean(data.access.can_edit);
         customStep.value = stepNumber.value;
         currentIndex.value = 0;
         currentSideIndex.value = 0;
@@ -154,6 +162,21 @@ async function moveToCustomStep() {
     }
 }
 
+
+function openEdit() {
+    stopAudio();
+    editOpen.value = true;
+}
+
+function cardSaved(card) {
+    const sideNumber = currentSide.value?.side_number;
+    currentCard.value.flashcard = card;
+    const sideIndex = card.sides.findIndex((side) => side.side_number === sideNumber);
+    currentSideIndex.value = sideIndex >= 0 ? sideIndex : 0;
+}
+
+const { stop: stopAudio } = useAudioPlaylist(cardRoot, () => currentSide.value?.id, () => customOpen.value || toolsOpen.value || editOpen.value || submitting.value);
+
 onMounted(fetchCards);
 </script>
 
@@ -175,13 +198,24 @@ onMounted(fetchCards);
             {{ t('study.emptyStep') }}
         </div>
 
-        <article v-else-if="currentCard" class="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <article v-else-if="currentCard" ref="cardRoot" class="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
             <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-neutral-800">
                 <div>
                     <p class="text-sm text-slate-500 dark:text-neutral-400">{{ category?.name }} / {{ t('common.step', { number: stepNumber }) }}</p>
                     <h1 class="mt-1 text-xl font-bold">{{ currentCard.flashcard.title || t('app.name') }}</h1>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        v-if="canEdit"
+                        class="grid h-11 w-11 place-items-center rounded-md border border-slate-200 text-slate-600 hover:border-primary-400 hover:text-primary-700 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:text-primary-300"
+                        type="button"
+                        :disabled="submitting"
+                        :aria-label="t('cards.edit')"
+                        :title="t('cards.edit')"
+                        @click="openEdit"
+                    >
+                        <PencilSquareIcon class="h-5 w-5" aria-hidden="true" />
+                    </button>
                     <span class="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold dark:bg-neutral-900">
                         <CalendarDaysIcon class="h-5 w-5" :class="dueState(currentCard.due_at)" />
                         <span :class="dueState(currentCard.due_at)">{{ formatDate(currentCard.due_at) }}</span>
@@ -218,7 +252,16 @@ onMounted(fetchCards);
                     </div>
 
                     <div class="p-5">
-                        <AutoDirContent :text="currentSide.content" line-class="text-lg leading-9 text-slate-950 dark:text-neutral-100" />
+                        <SelectableCardContent
+                            :key="currentSide.id"
+                            :side="currentSide"
+                            :card-id="currentCard.flashcard.id"
+                            :category-id="Number(route.params.id)"
+                            :can-edit="canEdit"
+                            line-class="text-lg leading-9 text-slate-950 dark:text-neutral-100"
+                            @audio-added="Object.assign(currentSide, $event)"
+                            @modal-change="toolsOpen = $event"
+                        />
 
                         <div v-if="currentSide.images?.length" class="mt-5 grid gap-3 sm:grid-cols-2">
                             <a
@@ -238,19 +281,7 @@ onMounted(fetchCards);
                             </a>
                         </div>
 
-                        <div v-if="currentSide.audios?.length" class="mt-5 space-y-3">
-                            <div
-                                v-for="audio in currentSide.audios"
-                                :key="audio"
-                                class="rounded-lg border border-slate-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
-                            >
-                                <audio class="w-full" controls :src="audio" preload="none" />
-                                <a :href="audio" target="_blank" rel="noreferrer" class="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-primary-700 dark:text-primary-300">
-                                    <SpeakerWaveIcon class="h-4 w-4" />
-                                    {{ t('common.audioFile') }}
-                                </a>
-                            </div>
-                        </div>
+                        <CardAudioList :side="currentSide" class="mt-5" />
 
                         <div v-if="!currentSide.images?.length && !currentSide.audios?.length" class="mt-5 flex items-center gap-2 text-xs text-slate-400 dark:text-neutral-500">
                             <PhotoIcon class="h-4 w-4" />
@@ -330,5 +361,12 @@ onMounted(fetchCards);
                 </div>
             </section>
         </div>
+        <EditCardModal
+            v-if="editOpen && canEdit && currentCard"
+            :card="currentCard.flashcard"
+            :category-id="Number(route.params.id)"
+            @saved="cardSaved"
+            @close="editOpen = false"
+        />
     </section>
 </template>

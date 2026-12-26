@@ -16,6 +16,7 @@ class FlashcardSide extends Model
         'content',
         'images',
         'audios',
+        'audio_descriptions',
     ];
 
     protected function casts(): array
@@ -23,6 +24,7 @@ class FlashcardSide extends Model
         return [
             'images' => 'array',
             'audios' => 'array',
+            'audio_descriptions' => 'array',
         ];
     }
 

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Throwable;
 
 class SmartFlashcardProcessor
@@ -34,7 +35,6 @@ class SmartFlashcardProcessor
         $flashcard->load('sides');
 
         $sourceText = $this->sourceText($flashcard);
-        $oldMedia = FlashcardMedia::valuesFor($flashcard);
         $generatedMedia = [];
 
         try {
@@ -45,20 +45,24 @@ class SmartFlashcardProcessor
             $generatedMedia[] = $imageUrl;
             $sides = $this->sidesFor($flashcard, $data, $audioUrl, $imageUrl);
 
-            DB::transaction(function () use ($flashcard, $sides) {
+            $oldMedia = DB::transaction(function () use ($flashcard, $sides) {
+                $flashcard = Flashcard::query()->lockForUpdate()->findOrFail($flashcard->id);
+                $oldMedia = FlashcardMedia::valuesFor($flashcard->load('sides'));
                 $flashcard->sides()->delete();
 
                 foreach ($sides as $side) {
                     $flashcard->sides()->create($side);
                 }
 
+                return $oldMedia;
             });
-            FlashcardMedia::deleteManaged($oldMedia);
         } catch (Throwable $exception) {
             FlashcardMedia::deleteManaged($generatedMedia);
 
             throw $exception;
         }
+
+        FlashcardMedia::deleteUnused(FlashcardMedia::managedPaths($oldMedia));
 
         return $flashcard->refresh()->load('sides');
     }
@@ -132,8 +136,14 @@ class SmartFlashcardProcessor
         return array_map(fn ($value) => trim((string) $value), $data);
     }
 
-    private function generateSpeech(Flashcard $flashcard, string $text): string
+    public function generateSpeech(Flashcard $flashcard, string $text): string
     {
+        if (! config('services.openai.key')) {
+            throw ValidationException::withMessages([
+                'openai' => 'OPENAI_API_KEY is not configured.',
+            ]);
+        }
+
         $response = Http::withToken(config('services.openai.key'))
             ->timeout(90)
             ->withHeaders(['Accept' => 'audio/mpeg'])
@@ -235,6 +245,7 @@ class SmartFlashcardProcessor
                     'content' => $data['side_2_content'],
                     'images' => [$imageUrl],
                     'audios' => [$audioUrl],
+                    'audio_descriptions' => [$data['tts_text'] ?: $data['english_word']],
                 ],
             ];
         }
@@ -245,6 +256,7 @@ class SmartFlashcardProcessor
                 'content' => $data['side_1_content'],
                 'images' => [],
                 'audios' => [$audioUrl],
+                'audio_descriptions' => [$data['tts_text'] ?: $data['english_word']],
             ],
             [
                 'side_number' => 2,
@@ -263,7 +275,9 @@ class SmartFlashcardProcessor
     private function storePublicFile(string $directory, string $extension, string $contents): string
     {
         $path = $directory.'/'.Str::uuid().'.'.$extension;
-        Storage::disk('public')->put($path, $contents);
+        if (! Storage::disk('public')->put($path, $contents)) {
+            throw new RuntimeException('The generated media file could not be stored.');
+        }
 
         return $path;
     }

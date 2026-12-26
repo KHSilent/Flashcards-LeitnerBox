@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\CategoryAccess;
 use App\Models\Flashcard;
 use App\Models\FlashcardCategory;
+use App\Models\FlashcardSide;
+use App\Services\SmartFlashcardProcessor;
 use App\Support\FlashcardMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -202,11 +204,13 @@ class FlashcardController extends Controller
         $this->editableAccess($request, $category);
         $this->guardFlashcardBelongsToCategory($category, $flashcard);
         $data = $this->validated($request);
-        $oldMedia = FlashcardMedia::valuesFor($flashcard->loadMissing('sides'));
         $this->storedUploads = [];
 
         try {
-            [$flashcard, $removedPaths] = DB::transaction(function () use ($flashcard, $data, $oldMedia) {
+            [$flashcard, $removedPaths] = DB::transaction(function () use ($request, $category, $flashcard, $data) {
+                $flashcard = Flashcard::query()->lockForUpdate()->findOrFail($flashcard->id);
+                $this->editableAccess($request, $category);
+                $oldMedia = FlashcardMedia::valuesFor($flashcard->load('sides'));
                 $flashcard->forceFill([
                     'title' => $data['title'] ?? null,
                     'type' => $data['type'] ?? Flashcard::DEFAULT_TYPE,
@@ -225,9 +229,11 @@ class FlashcardController extends Controller
 
             throw $exception;
         }
-        FlashcardMedia::deleteManaged($removedPaths);
 
-        return response()->json(['flashcard' => $this->payload($flashcard)]);
+        return response()->json([
+            'flashcard' => $this->payload($flashcard),
+            'media_deleted' => FlashcardMedia::deleteUnused($removedPaths),
+        ]);
     }
 
     public function destroy(Request $request, FlashcardCategory $category, Flashcard $flashcard): JsonResponse
@@ -235,12 +241,16 @@ class FlashcardController extends Controller
         $this->editableAccess($request, $category);
         $this->guardFlashcardBelongsToCategory($category, $flashcard);
 
-        $media = FlashcardMedia::valuesFor($flashcard->loadMissing('sides'));
+        $paths = DB::transaction(function () use ($request, $category, $flashcard) {
+            $flashcard = Flashcard::query()->lockForUpdate()->findOrFail($flashcard->id);
+            $this->editableAccess($request, $category);
+            $paths = FlashcardMedia::managedPaths(FlashcardMedia::valuesFor($flashcard->load('sides')));
+            $flashcard->delete();
 
-        DB::transaction(fn () => $flashcard->delete());
-        FlashcardMedia::deleteManaged($media);
+            return $paths;
+        });
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'media_deleted' => FlashcardMedia::deleteUnused($paths)]);
     }
 
     public function smartProcess(Request $request, FlashcardCategory $category, Flashcard $flashcard): JsonResponse
@@ -264,6 +274,57 @@ class FlashcardController extends Controller
         ])->save();
 
         return response()->json(['flashcard' => $this->payload($flashcard->refresh()->load('sides'))], 202);
+    }
+
+    public function pronunciation(
+        Request $request,
+        FlashcardCategory $category,
+        Flashcard $flashcard,
+        FlashcardSide $side,
+        SmartFlashcardProcessor $processor,
+    ): JsonResponse {
+        $this->editableAccess($request, $category);
+        $this->guardFlashcardBelongsToCategory($category, $flashcard);
+        abort_unless($side->flashcard_id === $flashcard->id, 404);
+
+        $data = $request->validate(['text' => ['required', 'string', 'max:1000']]);
+        $text = trim(preg_replace('/\s+/u', ' ', $data['text']));
+        $content = preg_replace('/\s+/u', ' ', $side->content);
+
+        if ($text === '' || ! str_contains($content, $text)) {
+            throw ValidationException::withMessages(['text' => 'Select text from this card side.']);
+        }
+
+        $originalContent = $side->content;
+        $path = $processor->generateSpeech($flashcard, $text);
+
+        try {
+            $side = DB::transaction(function () use ($request, $category, $flashcard, $side, $originalContent, $text, $path) {
+                $flashcard = Flashcard::query()->lockForUpdate()->findOrFail($flashcard->id);
+                $this->editableAccess($request, $category);
+                $side = $flashcard->sides()->lockForUpdate()->findOrFail($side->id);
+                abort_if($side->content !== $originalContent, 409, 'The card changed. Select the text again.');
+
+                $audios = array_values($side->audios ?? []);
+                $descriptions = [];
+
+                foreach ($audios as $index => $audio) {
+                    $descriptions[] = $side->audio_descriptions[$index] ?? null;
+                }
+
+                $audios[] = $path;
+                $descriptions[] = $text;
+                $side->update(['audios' => $audios, 'audio_descriptions' => $descriptions]);
+
+                return $side;
+            });
+        } catch (Throwable $exception) {
+            FlashcardMedia::deleteManaged([$path]);
+
+            throw $exception;
+        }
+
+        return response()->json(['side' => FlashcardMedia::sidePayload($side)], 201);
     }
 
     private function editableAccess(Request $request, FlashcardCategory $category): CategoryAccess
@@ -297,16 +358,52 @@ class FlashcardController extends Controller
             'sides.*.image_files.*' => ['file', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
             'sides.*.audios' => ['nullable', 'array'],
             'sides.*.audios.*' => ['nullable', 'string', 'max:2048'],
+            'sides.*.audio_descriptions' => ['nullable', 'array'],
+            'sides.*.audio_descriptions.*' => ['nullable', 'string', 'max:1000'],
             'sides.*.audio_files' => ['nullable', 'array', 'max:10'],
             'sides.*.audio_files.*' => ['file', 'mimes:mp3,wav,ogg,m4a,aac,webm', 'max:51200'],
+            'sides.*.audio_file_descriptions' => ['nullable', 'array', 'max:10'],
+            'sides.*.audio_file_descriptions.*' => ['nullable', 'string', 'max:1000'],
         ]);
     }
 
     private function syncSides(Flashcard $flashcard, array $sides): void
     {
+        $previousSides = $flashcard->sides()->get()->keyBy('side_number');
         $flashcard->sides()->delete();
 
         foreach ($sides as $side) {
+            $previous = $previousSides->get((int) $side['side_number']);
+            $previousDescriptions = [];
+
+            foreach ($previous?->audios ?? [] as $index => $audio) {
+                $previousDescriptions[FlashcardMedia::normalize($audio)] = $previous->audio_descriptions[$index] ?? null;
+            }
+
+            $audios = [];
+            $descriptions = [];
+
+            foreach ($side['audios'] ?? [] as $index => $audio) {
+                $path = FlashcardMedia::normalize($audio);
+
+                if ($path === null) {
+                    continue;
+                }
+
+                $description = array_key_exists('audio_descriptions', $side)
+                    ? ($side['audio_descriptions'][$index] ?? null)
+                    : ($previousDescriptions[$path] ?? null);
+                $description = trim((string) $description);
+                $audios[] = $path;
+                $descriptions[] = $description === '' ? null : $description;
+            }
+
+            foreach ($this->storeUploads($side['audio_files'] ?? [], 'audios') as $index => $path) {
+                $description = trim((string) ($side['audio_file_descriptions'][$index] ?? ''));
+                $audios[] = $path;
+                $descriptions[] = $description === '' ? null : $description;
+            }
+
             $flashcard->sides()->create([
                 'side_number' => (int) $side['side_number'],
                 'content' => $side['content'],
@@ -314,10 +411,8 @@ class FlashcardController extends Controller
                     ...FlashcardMedia::normalizeMany($side['images'] ?? []),
                     ...$this->storeUploads($side['image_files'] ?? [], 'images'),
                 ],
-                'audios' => [
-                    ...FlashcardMedia::normalizeMany($side['audios'] ?? []),
-                    ...$this->storeUploads($side['audio_files'] ?? [], 'audios'),
-                ],
+                'audios' => $audios,
+                'audio_descriptions' => $descriptions,
             ]);
         }
     }
@@ -387,15 +482,7 @@ class FlashcardController extends Controller
             'ai_processed_at' => $flashcard->ai_processed_at?->toIso8601String(),
             'ai_processing_failed_at' => $flashcard->ai_processing_failed_at?->toIso8601String(),
             'created_at' => $flashcard->created_at?->toIso8601String(),
-            'sides' => $flashcard->sides->map(fn ($side) => [
-                'id' => $side->id,
-                'side_number' => $side->side_number,
-                'content' => $side->content,
-                'images' => FlashcardMedia::urls($side->images),
-                'audios' => FlashcardMedia::urls($side->audios),
-                'raw_images' => array_values($side->images ?: []),
-                'raw_audios' => array_values($side->audios ?: []),
-            ])->values(),
+            'sides' => $flashcard->sides->map(fn ($side) => FlashcardMedia::sidePayload($side))->values(),
         ];
     }
 }
