@@ -14,6 +14,7 @@ const error = ref('');
 const message = ref('');
 const roles = ref([]);
 const categories = ref([]);
+const originalAccesses = ref(new Map());
 const user = ref(null);
 
 const form = reactive({
@@ -25,6 +26,18 @@ const form = reactive({
 });
 
 const hasGlobalCategoryAccess = computed(() => form.roles.includes('accessAllCategories'));
+const changedAccesses = computed(() => categories.value.filter((category) => {
+    const previous = originalAccesses.value.get(category.id);
+    return previous && (category.has_access !== previous.has_access || category.can_edit !== previous.can_edit);
+}));
+
+function setCategories(items) {
+    categories.value = items;
+    originalAccesses.value = new Map(items.map((category) => [category.id, {
+        has_access: category.has_access,
+        can_edit: category.can_edit,
+    }]));
+}
 
 const categoryRows = computed(() => {
     const byId = new Map(categories.value.map((category) => [category.id, { ...category, children: [] }]));
@@ -58,7 +71,7 @@ function categoryState(category) {
 function fillForm(payload) {
     user.value = payload.user;
     roles.value = payload.roles;
-    categories.value = payload.categories;
+    setCategories(payload.categories);
     form.name = payload.user.name;
     form.email = payload.user.email;
     form.password = '';
@@ -130,22 +143,26 @@ function setCanEdit(category, value) {
 }
 
 async function saveAccesses() {
+    if (savingAccesses.value || !changedAccesses.value.length) {
+        return;
+    }
     savingAccesses.value = true;
     error.value = '';
     message.value = '';
 
     try {
         const { data } = await window.axios.put(`/api/users/${route.params.id}/category-accesses`, {
-            accesses: categories.value.map((category) => ({
+            accesses: changedAccesses.value.map((category) => ({
                 category_id: category.id,
                 has_access: category.has_access,
                 can_edit: category.can_edit,
+                previous: originalAccesses.value.get(category.id),
             })),
         });
-        categories.value = data.categories;
+        setCategories(data.categories);
         message.value = t('users.accessSaved');
     } catch (exception) {
-        error.value = apiError(exception, 'users.accessSaveFailed');
+        error.value = exception.response?.status === 409 ? t('users.accessConflict') : apiError(exception, 'users.accessSaveFailed');
     } finally {
         savingAccesses.value = false;
     }
@@ -241,7 +258,7 @@ onMounted(fetchUser);
                             <ShieldCheckIcon class="h-5 w-5 text-primary-600" />
                             <h2 class="font-bold">{{ t('users.accesses') }}</h2>
                         </div>
-                        <button class="h-10 rounded-md bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50" type="button" :disabled="savingAccesses" @click="saveAccesses">
+                        <button class="h-10 rounded-md bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50" type="button" :disabled="savingAccesses || !changedAccesses.length" @click="saveAccesses">
                             {{ t('users.saveAccess') }}
                         </button>
                     </header>
@@ -257,11 +274,11 @@ onMounted(fetchUser);
                                 <p class="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">{{ t('common.cards', { count: category.flashcards_count }) }}</p>
                             </div>
                             <label class="flex items-center gap-2 whitespace-nowrap text-sm font-semibold text-slate-600 dark:text-neutral-300">
-                                <input :checked="category.has_access" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-primary-600" @change="setHasAccess(category, $event.target.checked)">
+                                <input :checked="category.has_access" type="checkbox" :disabled="savingAccesses" class="h-4 w-4 rounded border-slate-300 text-primary-600" @change="setHasAccess(category, $event.target.checked)">
                                 {{ t('users.access') }}
                             </label>
                             <label class="flex items-center gap-2 whitespace-nowrap text-sm font-semibold text-slate-600 dark:text-neutral-300">
-                                <input :checked="category.can_edit" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-primary-600" @change="setCanEdit(category, $event.target.checked)">
+                                <input :checked="category.can_edit" type="checkbox" :disabled="savingAccesses" class="h-4 w-4 rounded border-slate-300 text-primary-600" @change="setCanEdit(category, $event.target.checked)">
                                 {{ t('users.editAccess') }}
                             </label>
                         </article>

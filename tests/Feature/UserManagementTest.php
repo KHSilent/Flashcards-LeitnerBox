@@ -174,4 +174,73 @@ class UserManagementTest extends TestCase
             'id' => $removedStudyCard->id,
         ]);
     }
+
+    public function test_saving_one_category_preserves_unmentioned_edit_access_and_study_progress(): void
+    {
+        $manager = User::factory()->create(['roles' => ['manageUser']]);
+        $member = User::factory()->create(['roles' => ['accessAllCategories']]);
+        $edited = FlashcardCategory::query()->create(['name' => 'Edited']);
+        $imported = FlashcardCategory::query()->create(['name' => 'Added while form was open']);
+        $access = $imported->accesses()->create([
+            'user_id' => $member->id, 'can_edit' => true, 'steps' => [3, 9],
+        ]);
+        $card = $imported->flashcards()->create(['title' => 'Keep progress']);
+        $studyCard = $access->studyCards()->create([
+            'flashcard_id' => $card->id, 'step_index' => 1, 'entered_at' => now(), 'due_at' => now()->addDays(3),
+        ]);
+
+        $this->actingAs($manager)->putJson("/api/users/{$member->id}/category-accesses", [
+            'accesses' => [['category_id' => $edited->id, 'has_access' => true, 'can_edit' => false]],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('category_accesses', ['id' => $access->id, 'can_edit' => true]);
+        $this->assertSame([3, 9], $access->fresh()->steps);
+        $this->assertDatabaseHas('study_cards', ['id' => $studyCard->id, 'step_index' => 1]);
+        $this->actingAs($member)->getJson("/api/categories/{$imported->id}")
+            ->assertOk()->assertJsonPath('access.can_edit', true);
+    }
+
+    public function test_unchanged_stale_form_rows_do_not_downgrade_new_edit_access(): void
+    {
+        $manager = User::factory()->create(['roles' => ['manageUser']]);
+        $category = FlashcardCategory::query()->create(['name' => 'Imported']);
+        $access = $category->accesses()->create([
+            'user_id' => $manager->id, 'can_edit' => true, 'steps' => [2, 5],
+        ]);
+
+        $this->actingAs($manager)->putJson("/api/users/{$manager->id}/category-accesses", [
+            'accesses' => [[
+                'category_id' => $category->id, 'has_access' => true, 'can_edit' => false,
+                'previous' => ['has_access' => true, 'can_edit' => false],
+            ]],
+        ])->assertOk();
+        $this->assertTrue($access->fresh()->can_edit);
+    }
+
+    public function test_conflicting_stale_permission_edits_are_rejected_before_any_changes(): void
+    {
+        $manager = User::factory()->create(['roles' => ['manageUser']]);
+        $first = FlashcardCategory::query()->create(['name' => 'First']);
+        $second = FlashcardCategory::query()->create(['name' => 'Second']);
+        $access = $second->accesses()->create([
+            'user_id' => $manager->id, 'can_edit' => true, 'steps' => [2, 5],
+        ]);
+        $this->actingAs($manager)->putJson("/api/users/{$manager->id}/category-accesses", [
+            'accesses' => [
+                ['category_id' => $first->id, 'has_access' => true, 'can_edit' => true, 'previous' => ['has_access' => false, 'can_edit' => false]],
+                ['category_id' => $second->id, 'has_access' => false, 'can_edit' => false, 'previous' => ['has_access' => true, 'can_edit' => false]],
+            ],
+        ])->assertStatus(409);
+        $this->assertTrue($access->fresh()->can_edit);
+        $this->assertDatabaseMissing('category_accesses', ['user_id' => $manager->id, 'flashcard_category_id' => $first->id]);
+    }
+
+    public function test_saving_no_permission_changes_leaves_all_accesses_untouched(): void
+    {
+        $manager = User::factory()->create(['roles' => ['manageUser']]);
+        $category = FlashcardCategory::query()->create(['name' => 'Keep']);
+        $access = $category->accesses()->create(['user_id' => $manager->id, 'can_edit' => true, 'steps' => [3, 6]]);
+        $this->actingAs($manager)->putJson("/api/users/{$manager->id}/category-accesses", ['accesses' => []])->assertOk();
+        $this->assertTrue($access->fresh()->can_edit);
+    }
 }

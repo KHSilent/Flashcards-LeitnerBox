@@ -118,34 +118,49 @@ class UserController extends Controller
             'accesses.*.category_id' => ['required', 'integer', 'exists:flashcard_categories,id', 'distinct'],
             'accesses.*.has_access' => ['required', 'boolean'],
             'accesses.*.can_edit' => ['required', 'boolean'],
+            'accesses.*.previous' => ['sometimes', 'array:has_access,can_edit'],
+            'accesses.*.previous.has_access' => ['required_with:accesses.*.previous', 'boolean'],
+            'accesses.*.previous.can_edit' => ['required_with:accesses.*.previous', 'boolean'],
         ]);
 
         DB::transaction(function () use ($user, $data) {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $requested = collect($data['accesses'])->keyBy('category_id');
-
-            CategoryAccess::query()
+            $existing = CategoryAccess::query()
                 ->where('user_id', $user->id)
+                ->whereIn('flashcard_category_id', $requested->keys())
+                ->lockForUpdate()
                 ->get()
-                ->each(function (CategoryAccess $access) use ($requested) {
-                    $item = $requested->get($access->flashcard_category_id);
-                    $hasAccess = $item && ((bool) $item['has_access'] || (bool) $item['can_edit']);
-
-                    if ($hasAccess) {
-                        return;
-                    }
-
-                    $access->studyCards()->delete();
-                    $access->delete();
-                });
+                ->keyBy('flashcard_category_id');
 
             foreach ($requested as $item) {
                 $hasAccess = (bool) $item['has_access'] || (bool) $item['can_edit'];
+                $next = ['has_access' => $hasAccess, 'can_edit' => (bool) $item['can_edit']];
+                $access = $existing->get($item['category_id']);
+
+                if (isset($item['previous'])) {
+                    $previous = [
+                        'has_access' => (bool) $item['previous']['has_access'] || (bool) $item['previous']['can_edit'],
+                        'can_edit' => (bool) $item['previous']['can_edit'],
+                    ];
+                    // An unchanged row from an old form must never undo a later grant.
+                    if ($next === $previous) {
+                        continue;
+                    }
+                    $current = ['has_access' => $access !== null, 'can_edit' => (bool) $access?->can_edit];
+                    abort_if($previous !== $current && $next !== $current, 409, 'Category access changed since this page was loaded. Refresh and review the permissions before saving again.');
+                }
 
                 if (! $hasAccess) {
+                    if ($access) {
+                        $access->studyCards()->delete();
+                        $access->delete();
+                    }
+
                     continue;
                 }
 
-                $access = CategoryAccess::query()->firstOrNew([
+                $access ??= new CategoryAccess([
                     'user_id' => $user->id,
                     'flashcard_category_id' => $item['category_id'],
                 ]);
